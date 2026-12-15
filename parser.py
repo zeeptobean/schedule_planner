@@ -177,6 +177,10 @@ def parse_time_str(time_str: str) -> List[Dict[str, Any]]:
     return slots
 
 
+def _clean_course_name(name: str) -> str:
+    return re.sub(r'\s*\(Hết chỗ\)', '', name, flags=re.IGNORECASE).strip()
+
+
 def parse_portal_html(html_content: str) -> List[Dict[str, Any]]:
     """
     Parses school portal HTML table rows or full table.
@@ -202,7 +206,7 @@ def parse_portal_html(html_content: str) -> List[Dict[str, Any]]:
 
         if ky_hieu_td and ten_mh_td and ma_lop_td:
             code = ky_hieu_td.get_text(strip=True)
-            name = ten_mh_td.get_text(strip=True)
+            name = _clean_course_name(ten_mh_td.get_text(strip=True))
             class_code = ma_lop_td.get_text(strip=True)
             
             try:
@@ -252,7 +256,7 @@ def parse_portal_html(html_content: str) -> List[Dict[str, Any]]:
                 
                 if len(text_vals) >= idx_offset + 5:
                     code = text_vals[idx_offset]
-                    name = text_vals[idx_offset + 1]
+                    name = _clean_course_name(text_vals[idx_offset + 1])
                     class_code = text_vals[idx_offset + 2]
                     
                     try:
