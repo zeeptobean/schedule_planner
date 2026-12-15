@@ -1075,23 +1075,80 @@
             }
         }
 
+        function normalizeCourseSearchText(value) {
+            return String(value || '')
+                .toLowerCase()
+                .replace(/đ/g, 'd')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '');
+        }
+
+        function getCourseSearchScore(group, searchValue) {
+            const queryTokens = normalizeCourseSearchText(searchValue).trim().split(/\s+/).filter(Boolean);
+            if (queryTokens.length === 0) return 0;
+
+            const fields = [group.course_name, group.course_code].map(normalizeCourseSearchText);
+            const words = fields.flatMap(field => field.split(/[^a-z0-9]+/).filter(Boolean));
+            let score = 0;
+
+            for (const queryToken of queryTokens) {
+                if (fields.some(field => field.includes(queryToken))) continue;
+
+                const maxDistance = queryToken.length >= 8 ? 2 : queryToken.length >= 4 ? 1 : 0;
+                let bestScore = Infinity;
+                for (const word of words) {
+                    if (word.startsWith(queryToken)) {
+                        bestScore = 0;
+                        break;
+                    }
+                    if (maxDistance > 0) {
+                        const distance = getEditDistance(queryToken, word);
+                        if (distance <= maxDistance) bestScore = Math.min(bestScore, distance + 1);
+                    }
+                }
+
+                if (bestScore === Infinity) return null;
+                score += bestScore;
+            }
+
+            return score;
+        }
+
+        function getEditDistance(left, right) {
+            const previousRow = Array.from({ length: right.length + 1 }, (_, index) => index);
+            for (let leftIndex = 1; leftIndex <= left.length; leftIndex++) {
+                const currentRow = [leftIndex];
+                for (let rightIndex = 1; rightIndex <= right.length; rightIndex++) {
+                    const substitutionCost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
+                    currentRow[rightIndex] = Math.min(
+                        currentRow[rightIndex - 1] + 1,
+                        previousRow[rightIndex] + 1,
+                        previousRow[rightIndex - 1] + substitutionCost
+                    );
+                }
+                previousRow.splice(0, previousRow.length, ...currentRow);
+            }
+            return previousRow[right.length];
+        }
+
         // Render Course List for Selection (Sorted: selected courses jump to TOP)
         function renderCourseList() {
             const container = document.getElementById('courseListContainer');
-            const searchVal = (document.getElementById('searchCourseInput').value || '').toLowerCase().trim();
+            const searchVal = document.getElementById('searchCourseInput').value || '';
 
             container.innerHTML = '';
 
-            const sortedGroups = [...courseGroups].sort((a, b) => {
-                const aSel = selectedCourses.has(a.course_code) ? 1 : 0;
-                const bSel = selectedCourses.has(b.course_code) ? 1 : 0;
-                if (aSel !== bSel) return bSel - aSel;
-                return 0;
-            });
+            const sortedGroups = courseGroups
+                .map(group => ({ group, searchScore: getCourseSearchScore(group, searchVal) }))
+                .filter(item => item.searchScore !== null)
+                .sort((a, b) => {
+                    const aSel = selectedCourses.has(a.group.course_code) ? 1 : 0;
+                    const bSel = selectedCourses.has(b.group.course_code) ? 1 : 0;
+                    if (aSel !== bSel) return bSel - aSel;
+                    return a.searchScore - b.searchScore;
+                });
 
-            sortedGroups.forEach((group, index) => {
-                const isMatch = group.course_name.toLowerCase().includes(searchVal) || group.course_code.toLowerCase().includes(searchVal);
-                if (!isMatch) return;
+            sortedGroups.forEach(({ group }, index) => {
 
                 const isSelected = selectedCourses.has(group.course_code);
                 const totalClassesCount = group.classes.length;
